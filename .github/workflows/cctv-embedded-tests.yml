@@ -12,6 +12,7 @@ on:
       - 'src/data/cctv.test.mjs'
       - 'src/data/cctvEmbed.js'
       - 'src/data/cctvEmbed.test.mjs'
+      - 'src/data/cctvPreviewMiddleware.test.mjs'
       - 'src/ui.js'
       - 'index.html'
       - 'style.css'
@@ -65,4 +66,4 @@ jobs:
           node --check src/ui.js
 
       - name: Run CCTV unit tests
-        run: node --test src/data/cctvEmbed.test.mjs src/data/cctv.test.mjs
+        run: node --test src/data/cctvEmbed.test.mjs src/data/cctv.test.mjs src/data/cctvPreviewMiddleware.test.mjs
