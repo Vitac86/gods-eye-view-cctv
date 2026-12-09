@@ -14,6 +14,12 @@ on:
       - 'src/data/cctvEmbed.test.mjs'
       - 'src/data/cctvPreviewMiddleware.test.mjs'
       - 'src/ui.js'
+      - 'src/main.js'
+      - 'src/locations.js'
+      - 'src/locations.test.mjs'
+      - 'src/mapStackController.js'
+      - '.env.example'
+      - 'README.md'
       - 'index.html'
       - 'style.css'
       - 'vite.config.js'
@@ -62,8 +68,11 @@ jobs:
         run: |
           node --check vite.config.js
           node --check src/data/cctv.js
+          node --check src/main.js
+          node --check src/locations.js
+          node --check src/mapStackController.js
           node --check src/data/cctvEmbed.js
           node --check src/ui.js
 
       - name: Run CCTV unit tests
-        run: node --test src/data/cctvEmbed.test.mjs src/data/cctv.test.mjs src/data/cctvPreviewMiddleware.test.mjs
+        run: node --test src/data/cctvEmbed.test.mjs src/data/cctv.test.mjs src/data/cctvPreviewMiddleware.test.mjs src/locations.test.mjs
