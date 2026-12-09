@@ -57,7 +57,7 @@ export function runwayLine(runway) {
   const parts = [];
   if (runway.ident) parts.push(runway.ident);
   if (Number.isFinite(runway.lengthFt)) {
-    parts.push(`${runway.lengthFt.toLocaleString()} ft`);
+    parts.push(`${runway.lengthFt.toLocaleString('en-US')} ft`);
   }
   if (runway.surface) parts.push(runway.surface.toUpperCase());
   if (runway.lit) parts.push('LIT');
@@ -252,7 +252,7 @@ export function createAirportsLayer() {
       <div class="airport-card-code">${code}</div>
       <div class="airport-card-meta">
         ${airport.municipality ? `${airport.municipality} · ` : ''}${airport.country}
-        ${Number.isFinite(airport.elevationFt) ? ` · ${airport.elevationFt.toLocaleString()} ft elev` : ''}
+        ${Number.isFinite(airport.elevationFt) ? ` · ${airport.elevationFt.toLocaleString('en-US')} ft elev` : ''}
       </div>
       ${runways ? `<div class="airport-card-runways"><div class="airport-card-label">RUNWAYS</div><ul>${runways}</ul></div>` : ''}
     `;
