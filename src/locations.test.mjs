@@ -86,6 +86,40 @@ function flownRectangleDegrees(viewer, index = 0) {
   };
 }
 
+test('location search uses the keyless OSM geocoder when no Google Maps key is configured', async () => {
+  const viewer = stubViewer();
+  const hadWindow = Object.hasOwn(globalThis, 'window');
+  const priorWindow = globalThis.window;
+  const priorFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.window = {};
+  globalThis.fetch = async (url) => {
+    requests.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({
+        lat: 30.2672,
+        lon: -97.7431,
+        label: 'Austin, Texas, USA',
+        osmType: 'city',
+        viewport: null,
+      }),
+    };
+  };
+
+  try {
+    const result = await searchAndFlyTo(viewer, 'Austin');
+    assert.equal(result?.label, 'Austin, Texas, USA');
+    assert.equal(result?.navigationMode, 'city-overview');
+    assert.deepEqual(requests, ['/api/geocode?q=Austin']);
+    assert.equal(viewer.flights.length, 1, 'a successful OSM result should move the camera');
+  } finally {
+    globalThis.fetch = priorFetch;
+    if (hadWindow) globalThis.window = priorWindow;
+    else delete globalThis.window;
+  }
+});
+
 test('parks / lakes / campuses frame as area-overview, not precise-place', () => {
   // Zilker Park — the field-test rooftop bug.
   assert.equal(geocodeNavigationMode(['park', 'tourist_attraction', 'point_of_interest', 'establishment']), 'area-overview');
