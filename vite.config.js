@@ -34,6 +34,11 @@ import https from 'node:https';
 import { lookup as lookupDns } from 'node:dns/promises';
 import { directionToHeading } from './src/data/directionText.js';
 import {
+  normalizeCctvEmbedUrl,
+  normalizeCctvSourcePageUrl,
+  resolveCctvCapabilities,
+} from './src/data/cctvEmbed.js';
+import {
   isValidTileCoord as isValidTomTomTile,
   utcDayKey as tomtomUtcDayKey,
   normalizeBudget as normalizeTomTomBudget,
@@ -3633,6 +3638,8 @@ function isVideoFeedType(feedType) {
 // ---------------------------------------------------------------------------
 /** Path to the optional static CCTV source list (JSON array). */
 const DEFAULT_CCTV_SOURCE_FILE = 'config/cctv_sources.austin.json';
+/** Curated public iframe players, kept separate from native media sources. */
+const DEFAULT_CCTV_EMBEDDED_SOURCE_FILE = 'config/cctv_sources.embedded.json';
 /** Austin Open Data portal endpoint for traffic camera records. */
 const DEFAULT_AUSTIN_ROWS_URL = 'https://data.austintexas.gov/api/views/b4k4-adkb/rows.json?accessType=DOWNLOAD';
 /** Default cap on Austin cameras after distance-based prioritization. */
@@ -3777,6 +3784,28 @@ function loadSourcesFromFile() {
     return Array.isArray(parsed) ? parsed : [];
   } catch (error) {
     console.warn('[CCTV] failed to read source file:', resolved, error?.message || error);
+    return [];
+  }
+}
+
+/**
+ * Load curated external player records independently from native CCTV feeds.
+ * These records must never suppress live open-data source loading.
+ *
+ * @returns {Array<object>} Embedded player records, or [] on error.
+ */
+function loadEmbeddedSourcesFromFile() {
+  const sourceFile = process.env.CCTV_EMBEDDED_SOURCES_FILE || DEFAULT_CCTV_EMBEDDED_SOURCE_FILE;
+  const resolved = path.isAbsolute(sourceFile)
+    ? sourceFile
+    : path.resolve(__dirname, sourceFile);
+  try {
+    if (!fs.existsSync(resolved)) return [];
+    const raw = fs.readFileSync(resolved, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    console.warn('[CCTV] failed to read embedded source file:', resolved, error?.message || error);
     return [];
   }
 }
@@ -4982,6 +5011,20 @@ async function loadTflSourcesFromOpenData() {
  * @returns {object} Normalized source with all expected fields populated.
  */
 function normalizeSourceItem(item) {
+  const url = typeof item.url === 'string' ? item.url : '';
+  const snapshotUrl = typeof item.snapshotUrl === 'string' ? item.snapshotUrl : '';
+  const embedUrl = normalizeCctvEmbedUrl(item.embedUrl);
+  const capabilities = resolveCctvCapabilities({
+    embedUrl,
+    hasNativeFeed: Boolean(url.trim() || snapshotUrl.trim()),
+    supportsProjection: item.supportsProjection,
+    supportsCoverage: item.supportsCoverage,
+  });
+  const requestedFeedType = normalizeFeedType(item.feedType || item.type || '');
+  const feedType = embedUrl && !url.trim() && !snapshotUrl.trim()
+    ? 'embed'
+    : requestedFeedType === 'embed' ? 'image' : requestedFeedType;
+
   return {
     id: String(item.id || '').trim(),
     name: String(item.name || item.id || '').trim(),
@@ -4997,16 +5040,19 @@ function normalizeSourceItem(item) {
     rangeM: toFiniteNumber(item.rangeM),
     mountHeightM: toFiniteNumber(item.mountHeightM),
     groundElevationM: toFiniteNumber(item.groundElevationM),
-    feedType: normalizeFeedType(item.feedType || item.type || ''),
-    url: typeof item.url === 'string' ? item.url : '',
-    snapshotUrl: typeof item.snapshotUrl === 'string' ? item.snapshotUrl : '',
+    feedType,
+    url,
+    snapshotUrl,
+    embedUrl,
+    sourcePageUrl: normalizeCctvSourcePageUrl(item.sourcePageUrl),
+    presentationType: capabilities.presentationType,
+    feedConfigured: capabilities.feedConfigured,
+    supportsProjection: capabilities.supportsProjection,
+    supportsCoverage: capabilities.supportsCoverage,
     license: String(item.license || item.licenseNote || ''),
-    sourceKind: String(item.sourceKind || item.kind || 'configured'),
-    // Optional CAL badge input (cctv-v2 design §3b/§9.2, additive-only per the
-    // global constraints — nothing else in this file changes): hand-authored
-    // file/env catalog entries may declare poseSource:'curated' so the panel
-    // badge can distinguish them from raw automated priors (e.g. Austin Open
-    // Data, which never sets this field). Passed through as-is to the client.
+    sourceKind: String(item.sourceKind || item.kind || (embedUrl ? 'embedded-public-webcam' : 'configured')),
+    // Optional CAL badge input: hand-authored file/env entries may declare
+    // poseSource:'curated' so the panel can distinguish them from raw priors.
     poseSource: item.poseSource === 'curated' ? 'curated' : undefined,
   };
 }
@@ -5041,6 +5087,7 @@ async function getCctvSources() {
  * @returns {Promise<Array<object>>} Deduplicated, capped source list.
  */
 async function refreshCctvSources() {
+  const fromEmbedded = loadEmbeddedSourcesFromFile();
   const fromFile = loadSourcesFromFile();
   const fromEnv = loadSourcesFromEnv();
 
@@ -5076,7 +5123,7 @@ async function refreshCctvSources() {
     fromWorld = worldResult.status === 'fulfilled' ? worldResult.value : [];
   }
   // Live sources first so file/env overrides win on duplicate IDs (Map last-write).
-  const merged = [...fromAustin, ...fromCaltrans, ...fromTfl, ...fromFl511, ...fromDriveBc, ...fromWorld, ...fromFile, ...fromEnv];
+  const merged = [...fromAustin, ...fromCaltrans, ...fromTfl, ...fromFl511, ...fromDriveBc, ...fromWorld, ...fromEmbedded, ...fromFile, ...fromEnv];
 
   // Deduplicate by camera ID (last-write wins because of Map.set)
   const byId = new Map();
@@ -5097,7 +5144,7 @@ async function refreshCctvSources() {
   // curated entry, then spend the remaining budget on the bulk packs.
   let capped = mergedSources;
   if (mergedSources.length > maxCount) {
-    const curatedIds = new Set([...fromFile, ...fromEnv].map((item) => item?.id).filter(Boolean));
+    const curatedIds = new Set([...fromEmbedded, ...fromFile, ...fromEnv].map((item) => item?.id).filter(Boolean));
     const curated = mergedSources.filter((item) => curatedIds.has(item.id));
     const bulk = mergedSources.filter((item) => !curatedIds.has(item.id));
     const budget = Math.max(0, maxCount - curated.length);
@@ -5388,15 +5435,24 @@ function cctvProxy() {
   /** Build a JSON payload describing stream info (feedType, URLs) for a camera. */
   const buildStreamPayload = (source, cameraId) => {
     const feedType = normalizeFeedType(source?.feedType || 'image');
+    const isEmbedded = source?.presentationType === 'embedded' && Boolean(source?.embedUrl);
+    const supportsProjection = source?.supportsProjection !== false;
     return {
       id: cameraId,
       feedType,
-      mediaUrl: isVideoFeedType(feedType)
+      presentationType: isEmbedded ? 'embedded' : 'native',
+      supportsProjection,
+      supportsCoverage: source?.supportsCoverage !== false,
+      embedUrl: isEmbedded ? source.embedUrl : null,
+      sourcePageUrl: isEmbedded ? (source.sourcePageUrl || null) : null,
+      mediaUrl: supportsProjection && isVideoFeedType(feedType)
         ? `/api/cctv/media/${encodeURIComponent(cameraId)}`
         : null,
-      frameUrl: `/api/cctv/frame/${encodeURIComponent(cameraId)}`,
+      frameUrl: supportsProjection
+        ? `/api/cctv/frame/${encodeURIComponent(cameraId)}`
+        : null,
       provider: source?.provider || '',
-      sourceKind: source?.sourceKind || (source?.url ? 'configured' : 'fallback'),
+      sourceKind: source?.sourceKind || (source?.feedConfigured ? 'configured' : 'fallback'),
     };
   };
 
@@ -5459,7 +5515,13 @@ function cctvProxy() {
                 mountHeightM: source.mountHeightM,
                 groundElevationM: source.groundElevationM,
                 feedType: normalizeFeedType(source.feedType),
-                sourceKind: source.sourceKind || (source.url ? 'configured' : 'fallback'),
+                sourceKind: source.sourceKind || (source.feedConfigured ? 'configured' : 'fallback'),
+                presentationType: source.presentationType || 'native',
+                embedUrl: source.embedUrl || null,
+                sourcePageUrl: source.sourcePageUrl || null,
+                feedConfigured: source.feedConfigured === true,
+                supportsProjection: source.supportsProjection !== false,
+                supportsCoverage: source.supportsCoverage !== false,
                 poseSource: source.poseSource,
                 license: source.license,
               })),
@@ -5489,6 +5551,18 @@ function cctvProxy() {
             const source = sourceById.get(cameraId);
             const mediaUrl = source?.url || '';
             const feedType = normalizeFeedType(source?.feedType || 'image');
+
+            if (source?.presentationType === 'embedded' && !mediaUrl) {
+              setHealth(cameraId, {
+                status: 'external',
+                sourceKind: 'embedded',
+                label: source?.provider || 'External player',
+                message: 'Player is hosted by the source website; media is not proxied',
+              });
+              res.writeHead(409, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+              res.end(JSON.stringify({ error: 'This camera uses an external embedded player' }));
+              return;
+            }
 
             if (!mediaUrl || !/^https?:\/\//i.test(mediaUrl)) {
               setHealth(cameraId, {
@@ -5563,6 +5637,17 @@ function cctvProxy() {
 
           const cameraId = decodeURIComponent(url.pathname.replace('/frame/', '').trim()) || 'camera';
           const source = sourceById.get(cameraId);
+          if (source?.presentationType === 'embedded' && source?.supportsProjection === false) {
+            setHealth(cameraId, {
+              status: 'external',
+              sourceKind: 'embedded',
+              label: source?.provider || 'External player',
+              message: 'External player is not proxied as a camera frame',
+            });
+            res.writeHead(204, { 'Cache-Control': 'no-store', 'X-CCTV-Source': 'external-player' });
+            res.end();
+            return;
+          }
           const label = url.searchParams.get('label') || source?.name || cameraId;
           const city = url.searchParams.get('city') || source?.city || '';
           const lat = Number(url.searchParams.get('lat') || source?.lat);
