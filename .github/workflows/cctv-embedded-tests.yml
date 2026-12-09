@@ -1,0 +1,68 @@
+name: CCTV embedded player checks
+
+on:
+  push:
+    branches:
+      - main
+      - feature/cctv-expansion
+    paths:
+      - '.github/workflows/cctv-embedded-tests.yml'
+      - 'config/cctv_sources.embedded.json'
+      - 'src/data/cctv.js'
+      - 'src/data/cctv.test.mjs'
+      - 'src/data/cctvEmbed.js'
+      - 'src/data/cctvEmbed.test.mjs'
+      - 'src/ui.js'
+      - 'index.html'
+      - 'style.css'
+      - 'vite.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'config/cctv_sources.embedded.json'
+      - 'src/data/cctv.js'
+      - 'src/data/cctv.test.mjs'
+      - 'src/data/cctvEmbed.js'
+      - 'src/data/cctvEmbed.test.mjs'
+      - 'src/ui.js'
+      - 'index.html'
+      - 'style.css'
+      - 'vite.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cctv-embedded-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.14.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check vite.config.js
+          node --check src/data/cctv.js
+          node --check src/data/cctvEmbed.js
+          node --check src/ui.js
+
+      - name: Run CCTV unit tests
+        run: node --test src/data/cctvEmbed.test.mjs src/data/cctv.test.mjs
