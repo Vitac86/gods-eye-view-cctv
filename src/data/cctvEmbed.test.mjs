@@ -82,6 +82,26 @@ test('embedded sources can project a separate native snapshot when explicitly su
   );
 });
 
+test('embedded coverage requires an explicit opt-in and a complete curated pose', () => {
+  const embedUrl = 'https://vkvideo.ru/video_ext.php?id=1&oid=2';
+  assert.equal(
+    resolveCctvCapabilities({
+      embedUrl,
+      supportsCoverage: true,
+      hasCuratedPose: false,
+    }).supportsCoverage,
+    false,
+  );
+  assert.equal(
+    resolveCctvCapabilities({
+      embedUrl,
+      supportsCoverage: true,
+      hasCuratedPose: true,
+    }).supportsCoverage,
+    true,
+  );
+});
+
 test('native sources keep existing projection and coverage defaults', () => {
   assert.deepEqual(
     resolveCctvCapabilities({ hasNativeFeed: true }),
