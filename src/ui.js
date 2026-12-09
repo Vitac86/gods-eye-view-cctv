@@ -6246,6 +6246,8 @@ export class StyleManager {
     }
     if (this._cctvSourceLink) {
       this._cctvSourceLink.removeAttribute('href');
+      this._cctvSourceLink.removeAttribute('aria-label');
+      this._cctvSourceLink.title = '';
       this._cctvSourceLink.hidden = true;
     }
     this._cctvFrameWrap?.classList.remove('has-embed');
@@ -6693,6 +6695,8 @@ export class StyleManager {
       this._cctvFrameWrap?.classList.add('has-embed');
       if (this._cctvSourceLink) {
         this._cctvSourceLink.href = activeCamera.sourcePageUrl || nextEmbedUrl;
+        this._cctvSourceLink.title = activeCamera.license || 'Open the original camera source page';
+        this._cctvSourceLink.setAttribute('aria-label', `Open source page for ${activeCamera.name}`);
         this._cctvSourceLink.hidden = false;
       }
     } else {
