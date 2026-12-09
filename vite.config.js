@@ -5020,11 +5020,21 @@ function normalizeSourceItem(item) {
     console.warn('[CCTV] rejected embedded source with an unapproved player URL:', item.id || '(missing id)');
     return null;
   }
+  const hasCuratedPose = item.poseSource === 'curated'
+    && [
+      item.headingDeg,
+      item.pitchDeg,
+      item.fovDeg,
+      item.rangeM,
+      item.mountHeightM,
+      item.groundElevationM,
+    ].every((value) => Number.isFinite(toFiniteNumber(value)));
   const capabilities = resolveCctvCapabilities({
     embedUrl,
     hasNativeFeed,
     supportsProjection: item.supportsProjection,
     supportsCoverage: item.supportsCoverage,
+    hasCuratedPose,
   });
   const feedType = embedUrl && !hasNativeFeed
     ? 'embed'
