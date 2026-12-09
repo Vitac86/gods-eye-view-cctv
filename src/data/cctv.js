@@ -46,6 +46,7 @@
  * plus CCTV-specific methods (selectCamera, cycleCamera, focusNearest, etc.).
  */
 import * as Cesium from 'cesium';
+import { normalizeCctvEmbedUrl, normalizeCctvSourcePageUrl } from './cctvEmbed.js';
 import { registerSpriteCollection, restoreSpriteOrder } from './spriteOrder.js';
 import {
   CCTV_ACTIVATION_RESULT,
@@ -1142,6 +1143,15 @@ function buildCatalogFromSources(rawSources) {
     const pitchDeg = clamp(safeNumber(source.pitchDeg, seed?.pitchDeg ?? -17), -55, -2);
     const groundElevationM = safeNumber(source.groundElevationM, city?.groundElevation ?? seed?.groundElevationM ?? 0);
     const feedType = normalizeFeedType(source.feedType || source.type || 'image');
+    const embedUrl = normalizeCctvEmbedUrl(source.embedUrl);
+    const sourcePageUrl = normalizeCctvSourcePageUrl(source.sourcePageUrl);
+    const presentationType = embedUrl ? 'embedded' : 'native';
+    const supportsProjection = embedUrl
+      ? source.supportsProjection === true
+      : source.supportsProjection !== false;
+    const supportsCoverage = embedUrl
+      ? source.supportsCoverage === true
+      : source.supportsCoverage !== false;
     const headingConfidence = String(source.headingConfidence || (seed ? 'high' : 'low')).toLowerCase();
     // CAL badge input (design §3b passthrough): hand-authored file/env source
     // entries may carry poseSource:'curated'. Austin Open Data rows never set
@@ -1154,9 +1164,15 @@ function buildCatalogFromSources(rawSources) {
       cityId,
       city: String(source.city || city?.name || seed?.city || 'Global'),
       provider: String(source.provider || seed?.provider || 'Configured CCTV Source'),
-      sourceKind: String(source.sourceKind || source.kind || (source.url ? 'configured' : 'seed')).toLowerCase(),
+      sourceKind: String(source.sourceKind || source.kind || (source.feedConfigured || embedUrl ? 'configured' : 'seed')).toLowerCase(),
       feedType,
-      feedConfigured: typeof source.url === 'string' && !!source.url.trim(),
+      feedConfigured: source.feedConfigured === true || Boolean(embedUrl)
+        || (typeof source.url === 'string' && !!source.url.trim()),
+      presentationType,
+      embedUrl,
+      sourcePageUrl,
+      supportsProjection,
+      supportsCoverage,
       lat,
       lon,
       headingDeg,
@@ -1475,6 +1491,7 @@ function refreshProjectionTextures(record) {
  * @returns {string} Frame URL.
  */
 function frameUrlFor(camera, refreshMs = ACTIVE_FRAME_REFRESH_MS) {
+  if (camera?.supportsProjection === false) return null;
   const cadenceMs = Math.max(1000, safeNumber(refreshMs, ACTIVE_FRAME_REFRESH_MS));
   const tick = Math.floor(Date.now() / cadenceMs);
   const params = new URLSearchParams({
@@ -1496,6 +1513,7 @@ function frameUrlFor(camera, refreshMs = ACTIVE_FRAME_REFRESH_MS) {
  * @returns {string} Media URL.
  */
 function mediaUrlFor(camera) {
+  if (camera?.supportsProjection === false) return null;
   return `${MEDIA_ENDPOINT}/${encodeURIComponent(camera.id)}?ts=${Math.floor(Date.now() / 15000)}`;
 }
 
@@ -1669,7 +1687,7 @@ export function _updateCctvProjectionPlaneForTest(record) {
  * @returns {Object|null} Projection runtime, or null if no viewer.
  */
 function createProjectionRuntime(record) {
-  if (!_viewer) return null;
+  if (!_viewer || record?.camera?.supportsProjection === false) return null;
   const canvas = document.createElement('canvas');
   canvas.width = PROJECTION_CANVAS_WIDTH;
   canvas.height = PROJECTION_CANVAS_HEIGHT;
@@ -1923,7 +1941,8 @@ function drawProjectionFrame(record) {
  */
 function projectionLoopIsNeeded() {
   if (!_enabled || !_viewer) return false;
-  if (_showProjection && getActiveRecord()) return true;
+  const active = getActiveRecord();
+  if (_showProjection && active?.camera?.supportsProjection !== false) return true;
   return focusPassIsNeeded(getFocusTarget(), _activeFocusStyleCount);
 }
 
@@ -1945,7 +1964,7 @@ function startProjectionLoop() {
     refreshCctvFocusStyles(performance.now());
 
     const active = getActiveRecord();
-    if (_enabled && _showProjection && active) {
+    if (_enabled && _showProjection && active && active.camera.supportsProjection !== false) {
       ensureProjectionRuntime(active);
       if (active.projection?.video) {
         active.projection.video.play().catch(() => {});
@@ -2121,7 +2140,22 @@ function applyFrustumGeometry(record, groundAltM) {
 function updateRecordGeometry(record, options = {}) {
   const sampleGround = options.sampleGround !== false;
   const regime = currentSurfaceRegime();
-  const point = { lat: record.camera.lat, lon: record.camera.lon };
+  const camera = record.camera;
+  const point = { lat: camera.lat, lon: camera.lon };
+
+  // External-player-only cameras are map pins, not calibrated optical sensors.
+  // Keep their billboard anchored without fabricating a frustum, sampling
+  // photoreal tiles, or creating a monitor plane.
+  if (camera.supportsProjection === false && camera.supportsCoverage === false) {
+    const ground = safeNumber(groundPriorAltFor(record), safeNumber(camera.groundElevationM, 0));
+    camera.absoluteHeightM = ground + Math.max(0, safeNumber(camera.mountHeightM, 0));
+    record.position = Cesium.Cartesian3.fromDegrees(camera.lon, camera.lat, camera.absoluteHeightM);
+    if (record.billboard) record.billboard.position = record.position;
+    record.groundSamples[regime] = ground;
+    record.groundResolved[regime] = true;
+    return;
+  }
+
   warmGroundFloor([point]);
 
   if (regime === 'terrain-globe') {
@@ -2799,7 +2833,8 @@ function refreshAmbientCards() {
       id,
       distanceKm: haversineKm(viewerLat, viewerLon, record.camera.lat, record.camera.lon),
       inView,
-      isVideo: isVideoFeedType(normalizeFeedType(record.camera.feedType)),
+      isVideo: isVideoFeedType(normalizeFeedType(record.camera.feedType))
+        || record.camera.supportsProjection === false,
       sx,
       sy,
     });
@@ -2945,6 +2980,7 @@ function handleHoverMove(position) {
   const eligible = !!record
     && cameraId !== _activeCameraId
     && !_cardIds.has(cameraId)
+    && record.camera.supportsProjection !== false
     && !isVideoFeedType(normalizeFeedType(record.camera.feedType));
   if (eligible) {
     cancelHoverRelease();
@@ -3353,6 +3389,18 @@ function buildSummaryText() {
       : 'No cameras available in catalog.';
   }
 
+  if (active.camera.presentationType === 'embedded') {
+    const health = _healthById.get(active.camera.id) || null;
+    return [
+      `${active.camera.city.toUpperCase()} EXTERNAL CAMERA`,
+      active.camera.name.toUpperCase(),
+      'EXTERNAL WEB PLAYER',
+      '3D PROJECTION UNAVAILABLE',
+      health?.sourceKind ? `SRC ${String(health.sourceKind).toUpperCase()}` : 'SRC EMBEDDED',
+      'SOURCE HOSTED BY OPERATOR',
+    ].join(' · ');
+  }
+
   const area = sectorAreaKm2(active.camera.rangeM, active.camera.fovDeg);
   const overlapCount = coverageNeighborCount(active);
   const viewKey = currentViewContext();
@@ -3403,6 +3451,12 @@ function getPublicCameraState(record, activeId = null) {
     mountHeightM: camera.mountHeightM,
     active: isActive,
     feedType: camera.feedType,
+    presentationType: camera.presentationType || 'native',
+    embedUrl: camera.embedUrl || null,
+    sourcePageUrl: camera.sourcePageUrl || null,
+    supportsProjection: camera.supportsProjection !== false,
+    supportsCoverage: camera.supportsCoverage !== false,
+    feedConfigured: camera.feedConfigured === true,
     sourceKind: health?.sourceKind || camera.sourceKind || (camera.feedConfigured ? 'configured' : 'seed'),
     sourceStatus: health?.status || 'unknown',
     sourceMessage: health?.message || '',
@@ -3525,7 +3579,7 @@ function notifyListenersThrottled() {
  * @returns {boolean} True when the patch applied.
  */
 function applyCalibrationPatch(record, patch, options = {}) {
-  if (!record || !patch || typeof patch !== 'object') return false;
+  if (!record || record.camera?.supportsCoverage === false || !patch || typeof patch !== 'object') return false;
   record.camera.calibration = normalizeCalibration({
     ...record.camera.calibration,
     ...patch,
@@ -3566,11 +3620,18 @@ function ensureGizmo() {
   // re-resolve the active camera here: a mid-drag voice select or auto-hop
   // would route the captured offsets onto a camera with a different basePose.
   const liveRecord = (record) => (
-    record && _recordById.get(record.camera?.id) === record ? record : null
+    record
+      && _recordById.get(record.camera?.id) === record
+      && record.camera?.supportsCoverage !== false
+      ? record
+      : null
   );
   _gizmo = createCalibrationGizmo({
     viewer: _viewer,
-    getActiveRecord: () => (_enabled && _calibrationMode ? getActiveRecord() : null),
+    getActiveRecord: () => {
+      const active = _enabled && _calibrationMode ? getActiveRecord() : null;
+      return active?.camera?.supportsCoverage === false ? null : active;
+    },
     applyPatch: (patch, draggedRecord) => {
       const record = _enabled && _calibrationMode ? liveRecord(draggedRecord) : null;
       if (record) applyCalibrationPatch(record, patch, { transient: true });
@@ -3606,9 +3667,10 @@ function ensureGizmo() {
  */
 function runActivationObstructionProbe(record) {
   record.probeClampRangeM = null;
+  const camera = record.camera;
+  if (camera.supportsProjection === false && camera.supportsCoverage === false) return;
   const scene = _viewer?.scene;
   if (!scene || typeof scene.pickFromRay !== 'function') return;
-  const camera = record.camera;
   const rangeScale = normalizeCalibration(camera.calibration).rangeScale;
   if (Math.abs(rangeScale - 1) > 0.0001) return; // slider overrides the clamp
   try {
@@ -3873,7 +3935,11 @@ export function materializeCctvCoverageEntities(
 
 /** Materializes one active camera's coverage set. */
 export function materializeCctvActiveCoverageEntities(record, buildEntities) {
-  return materializeCctvCoverageEntities([record], () => true, buildEntities);
+  return materializeCctvCoverageEntities(
+    [record],
+    (candidate) => candidate?.camera?.supportsCoverage !== false,
+    buildEntities,
+  );
 }
 
 /** Materializes only records in the current coverage-visible ID set. */
@@ -3881,7 +3947,7 @@ export function materializeCctvVisibleCoverageEntities(records, visibleIds, buil
   const eligibleIds = visibleIds instanceof Set ? visibleIds : new Set(visibleIds || []);
   return materializeCctvCoverageEntities(
     records,
-    (record) => eligibleIds.has(record.camera?.id),
+    (record) => eligibleIds.has(record.camera?.id) && record.camera?.supportsCoverage !== false,
     buildEntities,
   );
 }
