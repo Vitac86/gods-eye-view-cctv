@@ -93,3 +93,36 @@ CCTV_WORLD_CATALOG_FILE=...      # alternative registry path
    visibility is not permission to redistribute; several sources in this project
    are personal-use-only and that is recorded on the camera itself.
 4. Prefer the **operator's own endpoint** over an aggregator's copy.
+
+## Embedded public webcams
+
+`config/cctv_sources.embedded.json` is a separate, curated list of public players that are intentionally exposed by their operator or source page. It is loaded independently of the native catalog packs, so adding an iframe player never disables TfL, Caltrans, Austin, or the world open-data loaders.
+
+An entry uses the normal camera location/label fields plus:
+
+```jsonc
+{
+  "id": "embed-city-camera",
+  "name": "Public webcam",
+  "city": "City",
+  "provider": "Operator · player platform",
+  "sourceKind": "embedded-public-webcam",
+  "feedType": "embed",
+  "embedUrl": "https://approved-player-host.example/player/path",
+  "sourcePageUrl": "https://operator.example/camera-page",
+  "lat": 0.0,
+  "lon": 0.0,
+  "supportsProjection": false,
+  "supportsCoverage": false,
+  "license": "Operator/platform terms; embedded only, no media redistribution."
+}
+```
+
+- `embedUrl` is validated by `src/data/cctvEmbed.js`: HTTPS only, exact approved host and player path. Adding a provider requires adding its exact host/path rule and tests; do not broaden this to arbitrary iframe URLs.
+- `sourcePageUrl` is an HTTPS link shown beside the player so the original source remains discoverable.
+- The browser loads the iframe only when the camera is selected. The server never fetches the player URL or its media, and GEV does not proxy, cache, record, download, or redistribute the embedded stream.
+- Embedded-only records are map pins. They do not receive a synthetic/street-view frame, a Cesium monitor plane, a coverage frustum, ambient frame cards, or calibration controls. This avoids presenting a fabricated optical view as if it came from the external player.
+- An embedded camera may separately declare a native `url` or `snapshotUrl` and explicitly opt into `supportsProjection`; coverage remains opt-in and requires a separately curated camera pose. The cross-origin iframe itself cannot be sampled into a Cesium texture.
+- Embedded records are protected from the global camera cap and do not count as a configured native source pack when deciding whether live open-data feeds should load.
+
+Public visibility is not a licence to redistribute. Record the operator/platform terms on each source, retain the in-panel source link, and remove an entry if its player or embedding permission is withdrawn.
