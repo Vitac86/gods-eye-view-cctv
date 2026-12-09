@@ -426,40 +426,44 @@ async function keylessGeocode(viewer, query) {
 }
 
 /**
- * Geocode a place name using Google Geocoding API, then fly there at a scale
- * appropriate to the request. Countries and cities use their viewport by
+ * Geocode a place name using Google when configured, otherwise the keyless
+ * OpenStreetMap/Nominatim fallback. Countries and cities use their viewport by
  * default; precise landmarks/buildings use close landmark framing.
  */
 export async function searchAndFlyTo(viewer, query, options = {}) {
-  const apiKey = window.__GOOGLE_MAPS_API_KEY__ || import.meta.env.GOOGLE_MAPS_API_KEY;
-  if (!apiKey) throw new Error('No Google Maps API key available for geocoding');
+  const apiKey = globalThis.window?.__GOOGLE_MAPS_API_KEY__
+    || import.meta.env?.GOOGLE_MAPS_API_KEY
+    || '';
 
   const beforeFly = typeof options.beforeFly === 'function' ? options.beforeFly : null;
   const mayFly = () => beforeFly === null || beforeFly() !== false;
 
-  // Viewport-biased geocode — the same bias annotationResolver's geocodePlace uses:
-  // "Sixth Street" spoken over Austin must prefer the Sixth Street on screen, not a
-  // same-named road in another city (or the wrong end of town — the W 6th vs E 6th bug).
-  let url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${apiKey}`;
-  const bias = viewportBias(viewer);
-  if (bias) url += `&bounds=${bias}`;
-  // A transport failure here must not skip the keyless fallback below, so an
-  // unreachable/denied Google geocode degrades to an empty result rather than
-  // throwing out of searchAndFlyTo.
-  const data = await fetch(url).then((r) => r.json()).catch(() => ({}));
+  let result = null;
+  if (apiKey) {
+    // Viewport-biased geocode — the same bias annotationResolver's geocodePlace uses:
+    // "Sixth Street" spoken over Austin must prefer the Sixth Street on screen, not a
+    // same-named road in another city (or the wrong end of town — the W 6th vs E 6th bug).
+    let url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${apiKey}`;
+    const bias = viewportBias(viewer);
+    if (bias) url += `&bounds=${bias}`;
+    // A transport failure here must not skip the keyless fallback below, so an
+    // unreachable/denied Google geocode degrades to an empty result rather than
+    // throwing out of searchAndFlyTo.
+    const data = await fetch(url).then((r) => r.json()).catch(() => ({}));
+    result = (data.status === 'OK' && data.results?.length) ? data.results[0] : null;
+  }
 
-  const result = (data.status === 'OK' && data.results?.length) ? data.results[0] : null;
   let lat = result?.geometry.location.lat;
   let lng = result?.geometry.location.lng;
   let label = result ? result.formatted_address : null;
   let types = result?.types || [];
   let viewport = result ? (result.geometry.bounds || result.geometry.viewport) : null;
 
-  // Places-near-view recovery (annotationResolver's twin): a missed geocode, or one
-  // that landed implausibly far from the view centre, snaps back to a view-biased
-  // Places hit within the trust bound — "the Capitol" means the one on screen.
-  const recovered = await placesNearViewRecovery(viewer, query, result ? { lat, lon: lng } : null)
-    .catch(() => null);
+  // Places-near-view recovery is available only when a Google key is configured.
+  // Without one, go directly to the keyless OSM geocoder below.
+  const recovered = apiKey
+    ? await placesNearViewRecovery(viewer, query, result ? { lat, lon: lng } : null).catch(() => null)
+    : null;
   if (recovered) {
     lat = recovered.lat;
     lng = recovered.lon;
@@ -467,9 +471,8 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
     types = recovered.types || [];
     viewport = placesViewportToBounds(recovered.viewport) || viewport;
   } else if (!result) {
-    // Google produced nothing — most often because the Maps key has only the
-    // Map Tiles API enabled. Fall back to the keyless OSM geocoder so address
-    // and place search still works.
+    // Google produced nothing, or no Google key is configured. Use the keyless
+    // Nominatim geocoder so location search works without paid provider access.
     const fallback = await keylessGeocode(viewer, query);
     if (!fallback) return null;
     lat = fallback.lat;
