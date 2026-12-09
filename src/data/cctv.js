@@ -3278,7 +3278,12 @@ export function refreshCoverageStyles() {
     // One live plane in the world at a time (§2c): only the active camera's
     // far cap carries the monitor plane; idle neighbors get the faint
     // wireframe only.
-    const planeShowing = !!(_enabled && _showProjection && isActive);
+    const planeShowing = !!(
+      _enabled
+      && _showProjection
+      && isActive
+      && record.camera.supportsProjection !== false
+    );
 
     const inVisibleSet = coverageVisible.has(record.camera.id);
     for (const entity of record.coverageEntities || []) {
