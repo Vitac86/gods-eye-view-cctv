@@ -3459,6 +3459,7 @@ function getPublicCameraState(record, activeId = null) {
     presentationType: camera.presentationType || 'native',
     embedUrl: camera.embedUrl || null,
     sourcePageUrl: camera.sourcePageUrl || null,
+    license: camera.license || '',
     supportsProjection: camera.supportsProjection !== false,
     supportsCoverage: camera.supportsCoverage !== false,
     feedConfigured: camera.feedConfigured === true,
