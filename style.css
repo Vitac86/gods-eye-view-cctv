@@ -6381,6 +6381,39 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   opacity: 1;
 }
 
+/* External players stay on their provider origin and are never projected into
+   the Cesium scene. The source link remains available if a provider blocks
+   framing or the user prefers to open the original page. */
+#cctv-embed-frame {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  background: #01060b;
+}
+
+#cctv-frame[hidden],
+#cctv-embed-frame[hidden],
+#cctv-source-link[hidden],
+#cctv-quality-chip[hidden],
+.cctv-calibration-block[hidden] {
+  display: none !important;
+}
+
+.cctv-frame-wrap.has-embed {
+  cursor: default;
+}
+
+.cctv-source-actions {
+  justify-content: flex-start;
+}
+
+#cctv-source-link {
+  font-size: 8px;
+  letter-spacing: 1px;
+}
+
 #cctv-meta {
   font-family: var(--font-mono);
   font-size: 9px;
