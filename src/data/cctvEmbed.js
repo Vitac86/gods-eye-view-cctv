@@ -81,6 +81,7 @@ export function normalizeCctvSourcePageUrl(value) {
  * @param {boolean} [options.hasNativeFeed=false]
  * @param {boolean} [options.supportsProjection]
  * @param {boolean} [options.supportsCoverage]
+ * @param {boolean} [options.hasCuratedPose=false] Whether a complete camera pose was manually curated.
  * @returns {{presentationType:string,feedConfigured:boolean,supportsProjection:boolean,supportsCoverage:boolean}}
  */
 export function resolveCctvCapabilities({
@@ -88,6 +89,7 @@ export function resolveCctvCapabilities({
   hasNativeFeed = false,
   supportsProjection,
   supportsCoverage,
+  hasCuratedPose = false,
 } = {}) {
   const embedded = Boolean(normalizeCctvEmbedUrl(embedUrl));
   const nativeFeed = hasNativeFeed === true;
@@ -99,7 +101,7 @@ export function resolveCctvCapabilities({
       ? nativeFeed && supportsProjection === true
       : supportsProjection !== false,
     supportsCoverage: embedded
-      ? supportsCoverage === true
+      ? supportsCoverage === true && hasCuratedPose === true
       : supportsCoverage !== false,
   };
 }
