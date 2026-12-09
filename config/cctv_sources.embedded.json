@@ -42,7 +42,8 @@
     "groundElevationM": 155,
     "supportsProjection": false,
     "supportsCoverage": false,
-    "license": "Public player hosted by Inetcom; source listing: https://www.geocam.ru/online/volgogradskiy-prosp/. Embedded only. God's Eye View does not proxy, cache, record, or redistribute the stream; operator and platform terms apply."
+    "license": "Public player hosted by Inetcom; source listing: https://www.geocam.ru/online/volgogradskiy-prosp/. Embedded only. God's Eye View does not proxy, cache, record, or redistribute the stream; operator and platform terms apply.",
+    "headingDeg": 0
   },
   {
     "id": "embed-limassol-marina",
@@ -64,6 +65,7 @@
     "groundElevationM": 5,
     "supportsProjection": false,
     "supportsCoverage": false,
-    "license": "Public live player linked from the Limassol Marina operator website (https://fsmarinas.com/). Embedded only. God's Eye View does not proxy, cache, record, or redistribute the stream; operator and platform terms apply."
+    "license": "Public live player linked from the Limassol Marina operator website (https://fsmarinas.com/). Embedded only. God's Eye View does not proxy, cache, record, or redistribute the stream; operator and platform terms apply.",
+    "headingDeg": 0
   }
 ]
