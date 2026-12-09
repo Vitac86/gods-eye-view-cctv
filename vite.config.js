@@ -5567,7 +5567,7 @@ function cctvProxy() {
             const mediaUrl = source?.url || '';
             const feedType = normalizeFeedType(source?.feedType || 'image');
 
-            if (source?.presentationType === 'embedded' && !mediaUrl) {
+            if (source?.presentationType === 'embedded' && source?.supportsProjection === false) {
               setHealth(cameraId, {
                 status: 'external',
                 sourceKind: 'embedded',
