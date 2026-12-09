@@ -46,9 +46,9 @@ const DEFAULT_OSM_CREDIT = '© OpenStreetMap contributors';
 const REEARTH_TERRAIN_URL = 'https://terrain.reearth.land/cesium-mesh/ellipsoid';
 
 /**
- * Controls the active globe/map stack. Google Photorealistic 3D Tiles remain
- * the cinematic default, while Cesium ion world imagery and OSM run as globe
- * imagery stacks.
+ * Controls the active globe/map stack. Google Photorealistic 3D Tiles are an
+ * optional cinematic stack; keyless installations default to OSM imagery and
+ * the public Re:Earth terrain provider. Cesium ion imagery is also optional.
  */
 export class MapStackController {
   constructor(viewer, {
