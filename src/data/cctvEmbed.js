@@ -96,7 +96,7 @@ export function resolveCctvCapabilities({
     presentationType: embedded ? 'embedded' : 'native',
     feedConfigured: nativeFeed || embedded,
     supportsProjection: embedded
-      ? nativeFeed && supportsProjection !== false
+      ? nativeFeed && supportsProjection === true
       : supportsProjection !== false,
     supportsCoverage: embedded
       ? supportsCoverage === true
