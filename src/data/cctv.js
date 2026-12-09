@@ -2919,7 +2919,7 @@ function pushAmbientCardEntries() {
   let rank = 0;
   const push = (id, { pinned = false, active = false } = {}) => {
     const record = _recordById.get(id);
-    if (!record?.position) return;
+    if (!record?.position || record.camera?.supportsProjection === false) return;
     entries.push(createCctvThumbnailOverlayEntry({
       id,
       position: record.position,
@@ -3064,7 +3064,7 @@ function cardFrameTick() {
   let coldFill = false;
   const consider = (id) => {
     const record = _recordById.get(id);
-    if (!record) return;
+    if (!record || record.camera?.supportsProjection === false) return;
     const slot = ensureCardFrameSlot(id);
     if (_cardFetchPendingIds.has(id)) {
       // An in-flight first-frame fetch keeps cold-fill mode active without
