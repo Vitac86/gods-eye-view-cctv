@@ -232,6 +232,36 @@ test('lazy coverage inserts nothing at catalog init, then materializes only elig
   );
 });
 
+test('external-player-only cameras never materialize optical coverage geometry', () => {
+  const embedded = {
+    camera: { id: 'embed-only', supportsCoverage: false },
+    coverageEntities: [],
+  };
+  const native = {
+    camera: { id: 'native-feed', supportsCoverage: true },
+    coverageEntities: [],
+  };
+  let buildCalls = 0;
+  const build = () => {
+    buildCalls += 1;
+    return [{ show: false }];
+  };
+
+  assert.deepEqual(materializeCctvActiveCoverageEntities(embedded, build), []);
+  assert.equal(buildCalls, 0, 'external players must not receive a fabricated frustum');
+  assert.deepEqual(
+    materializeCctvVisibleCoverageEntities(
+      [embedded, native],
+      new Set(['embed-only', 'native-feed']),
+      build,
+    ),
+    [{ show: false }],
+  );
+  assert.equal(buildCalls, 1, 'only the native feed is eligible for coverage geometry');
+  assert.deepEqual(embedded.coverageEntities, []);
+  assert.equal(native.coverageEntities.length, 1);
+});
+
 test('default COVERAGE refresh materializes the active and visible camera frustums', () => {
   const records = Array.from({ length: 20 }, (_, index) => ({
     camera: {
