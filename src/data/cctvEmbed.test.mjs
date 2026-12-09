@@ -71,6 +71,7 @@ test('embedded sources can project a separate native snapshot when explicitly su
     resolveCctvCapabilities({
       embedUrl: 'https://cameras.inetcom.ru/embed/8',
       hasNativeFeed: true,
+      supportsProjection: true,
     }),
     {
       presentationType: 'embedded',
