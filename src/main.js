@@ -79,8 +79,8 @@ function describeError(error) {
 
 /**
  * GOD'S EYE VIEW — Main Entry Point
- * Initializes CesiumJS with Google Photorealistic 3D Tiles,
- * style system, intelligence HUD, location presets, and share links.
+ * Initializes CesiumJS with an optional Google Photorealistic 3D Tiles stack
+ * or the free OpenStreetMap globe, plus the HUD, location presets, and share links.
  */
 async function init() {
   const loadingScreen = document.getElementById('loading-screen');
