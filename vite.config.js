@@ -5014,14 +5014,19 @@ function normalizeSourceItem(item) {
   const url = typeof item.url === 'string' ? item.url : '';
   const snapshotUrl = typeof item.snapshotUrl === 'string' ? item.snapshotUrl : '';
   const embedUrl = normalizeCctvEmbedUrl(item.embedUrl);
+  const hasNativeFeed = Boolean(url.trim() || snapshotUrl.trim());
+  const requestedFeedType = normalizeFeedType(item.feedType || item.type || '');
+  if ((item.embedUrl || requestedFeedType === 'embed') && !embedUrl && !hasNativeFeed) {
+    console.warn('[CCTV] rejected embedded source with an unapproved player URL:', item.id || '(missing id)');
+    return null;
+  }
   const capabilities = resolveCctvCapabilities({
     embedUrl,
-    hasNativeFeed: Boolean(url.trim() || snapshotUrl.trim()),
+    hasNativeFeed,
     supportsProjection: item.supportsProjection,
     supportsCoverage: item.supportsCoverage,
   });
-  const requestedFeedType = normalizeFeedType(item.feedType || item.type || '');
-  const feedType = embedUrl && !url.trim() && !snapshotUrl.trim()
+  const feedType = embedUrl && !hasNativeFeed
     ? 'embed'
     : requestedFeedType === 'embed' ? 'image' : requestedFeedType;
 
@@ -5130,7 +5135,7 @@ async function refreshCctvSources() {
   for (const item of merged) {
     if (!item || typeof item !== 'object') continue;
     const normalized = normalizeSourceItem(item);
-    if (!normalized.id) continue;
+    if (!normalized?.id) continue;
     byId.set(normalized.id, normalized);
   }
 
