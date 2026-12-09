@@ -9411,7 +9411,10 @@ export default defineConfig(({ mode }) => {
       airportsData(),
       productionHeaders(),
       openRouterProxy(),
-    ].map((plugin, index) => (index === 0 ? plugin : alsoServeInPreview(plugin))),
+    // Every API proxy must also be installed by `vite preview`, which is
+    // the production server used by the Render deployment. The CCTV proxy is
+    // first in this list, so do not special-case it out of preview.
+    ].map((plugin) => alsoServeInPreview(plugin)),
     server: {
       host: env.HOST || 'localhost',
       port: parseInt(env.PORT, 10) || 5173,
