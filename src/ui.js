@@ -2345,6 +2345,9 @@ export class StyleManager {
     this._cctvCalibSaveBtn = document.getElementById('cctv-calib-save-btn');
     this._cctvCalibResetBtn = document.getElementById('cctv-calib-reset-btn');
     this._cctvFrame = document.getElementById('cctv-frame');
+    this._cctvEmbedFrame = document.getElementById('cctv-embed-frame');
+    this._cctvSourceLink = document.getElementById('cctv-source-link');
+    this._cctvCalibrationBlock = document.getElementById('cctv-calibration-block');
     this._cctvFrameWrap = document.getElementById('cctv-frame-wrap');
     this._cctvLightbox = document.getElementById('cctv-lightbox');
     this._cctvLightboxFrame = document.getElementById('cctv-lightbox-frame');
@@ -6230,12 +6233,32 @@ export class StyleManager {
   }
 
   /**
+   * Stops and clears an external player when its camera is no longer active.
+   * Removing src releases the iframe document and its media/network activity.
+   * @returns {void}
+   */
+  _clearCctvEmbedFrame() {
+    if (this._cctvEmbedFrame) {
+      this._cctvEmbedFrame.removeAttribute('src');
+      this._cctvEmbedFrame.dataset.cameraId = '';
+      this._cctvEmbedFrame.dataset.currentSrc = '';
+      this._cctvEmbedFrame.hidden = true;
+    }
+    if (this._cctvSourceLink) {
+      this._cctvSourceLink.removeAttribute('href');
+      this._cctvSourceLink.hidden = true;
+    }
+    this._cctvFrameWrap?.classList.remove('has-embed');
+  }
+
+  /**
    * Clears the preview and invalidates any in-flight preload.
    * @returns {void}
    */
   _clearCctvFrame() {
     this._cctvFrameRequestToken += 1;
     this._cctvFramePreloader = null;
+    this._clearCctvEmbedFrame();
     if (this._cctvFrame) {
       this._cctvFrame.classList.remove('active');
       this._cctvFrame.removeAttribute('src');
@@ -6243,6 +6266,7 @@ export class StyleManager {
       this._cctvFrame.dataset.currentSrc = '';
       this._cctvFrame.dataset.loading = '';
       this._cctvFrame.dataset.error = '';
+      this._cctvFrame.hidden = false;
     }
     this._cctvFrameWrap?.classList.remove('loading', 'has-frame');
     // Nothing left to enlarge — don't strand the lightbox over a dead camera.
@@ -6344,6 +6368,11 @@ export class StyleManager {
       this._cctvSourceBadge.dataset.frameState = 'idle';
       return;
     }
+    if (activeCamera.presentationType === 'embedded' && activeCamera.embedUrl) {
+      this._cctvSourceBadge.textContent = 'EXTERNAL PLAYER · EMBEDDED';
+      this._cctvSourceBadge.dataset.frameState = 'external';
+      return;
+    }
     const hasDisplayedFrame = this._cctvFrameWrap?.classList.contains('has-frame');
     if (this._cctvFrame?.dataset.loading === 'true' && !hasDisplayedFrame) {
       this._cctvSourceBadge.textContent = 'FRAME · LOADING';
@@ -6435,7 +6464,7 @@ export class StyleManager {
    * @returns {void}
    */
   _syncCctvCalReadout(enabled, activeCamera) {
-    const canCalibrate = !!enabled && !!activeCamera;
+    const canCalibrate = !!enabled && !!activeCamera && activeCamera.supportsCoverage !== false;
     if (this._cctvAdjustBtn) {
       const adjustOn = !!this._cctvState?.calibrationMode;
       this._cctvAdjustBtn.classList.toggle('active', adjustOn && canCalibrate);
@@ -6552,7 +6581,7 @@ export class StyleManager {
         for (const camera of cameras) {
           const option = document.createElement('option');
           option.value = camera.id;
-          option.textContent = `${camera.city} · ${camera.name}`;
+          option.textContent = `${camera.city} · ${camera.name}${camera.presentationType === 'embedded' ? ' · WEB PLAYER' : ''}`;
           this._cctvSelect.appendChild(option);
         }
       }
@@ -6573,14 +6602,16 @@ export class StyleManager {
     }
 
     if (this._cctvCoverageBtn) {
-      // Tri-state (viewshed design §3b): off → on (wireframes) → viewshed
-      // (color-coded volumes). The click handler cycles; this renders.
+      // External-only players have no curated optical pose, so do not imply
+      // that a coverage cone can be trusted or calibrated.
+      const canShowCoverage = activeCamera?.supportsCoverage !== false;
       const mode = state?.coverageMode || (state?.showCoverage ? 'on' : 'off');
-      this._cctvCoverageBtn.classList.toggle('active', mode !== 'off');
-      this._cctvCoverageBtn.textContent = mode === 'viewshed'
-        ? 'VIEWSHED ON'
-        : mode === 'on' ? 'COVERAGE ON' : 'COVERAGE OFF';
-      this._cctvCoverageBtn.disabled = !enabled;
+      this._cctvCoverageBtn.classList.toggle('active', canShowCoverage && mode !== 'off');
+      this._cctvCoverageBtn.textContent = !canShowCoverage
+        ? 'COVERAGE N/A'
+        : mode === 'viewshed' ? 'VIEWSHED ON'
+          : mode === 'on' ? 'COVERAGE ON' : 'COVERAGE OFF';
+      this._cctvCoverageBtn.disabled = !enabled || !canShowCoverage;
     }
 
     if (this._cctvAutoHopBtn) {
@@ -6591,32 +6622,39 @@ export class StyleManager {
     }
 
     if (this._cctvProjectionBtn) {
+      const canProject = activeCamera?.supportsProjection !== false;
       const showProjection = state?.showProjection !== false;
-      this._cctvProjectionBtn.classList.toggle('active', showProjection);
-      this._cctvProjectionBtn.textContent = showProjection ? 'PROJECTION ON' : 'PROJECTION OFF';
-      this._cctvProjectionBtn.disabled = !enabled;
+      this._cctvProjectionBtn.classList.toggle('active', canProject && showProjection);
+      this._cctvProjectionBtn.textContent = !canProject
+        ? 'PROJECTION N/A'
+        : showProjection ? 'PROJECTION ON' : 'PROJECTION OFF';
+      this._cctvProjectionBtn.disabled = !enabled || !canProject;
     }
 
     if (this._cctvQualityChip) {
-      // CAL badge (cctv-v2 design §3b, amended by LOCKED §9.2 — panel-only,
-      // no in-world tint): three states driven by cctv.js's deriveCalBadge,
-      // no client-side scoring math. Casing is unified via _calBadgeLabel so
-      // the chip and the meta line never drift onto different conventions.
-      // Save-gated persistence (viewshed design §3e): unsaved live edits show
-      // EDITED on top of whatever the persisted badge state is — SAVE CAL
-      // promotes to CALIBRATED, RESET CAL clears.
-      const badge = activeCamera?.calBadge || null;
-      const dirty = !!activeCamera?.calDirty;
-      this._cctvQualityChip.textContent = dirty
-        ? 'CAL · EDITED (UNSAVED)'
-        : `CAL · ${this._calBadgeLabel(badge)}`;
-      this._cctvQualityChip.dataset.calBadge = dirty ? 'edited' : (badge || '');
+      // External players have no calibrated optical pose.
+      const externalOnly = activeCamera?.supportsCoverage === false;
+      this._cctvQualityChip.hidden = externalOnly;
+      if (!externalOnly) {
+        const badge = activeCamera?.calBadge || null;
+        const dirty = !!activeCamera?.calDirty;
+        this._cctvQualityChip.textContent = dirty
+          ? 'CAL · EDITED (UNSAVED)'
+          : `CAL · ${this._calBadgeLabel(badge)}`;
+        this._cctvQualityChip.dataset.calBadge = dirty ? 'edited' : (badge || '');
+      }
+    }
+    if (this._cctvCalibrationBlock) {
+      this._cctvCalibrationBlock.hidden = activeCamera?.supportsCoverage === false;
     }
 
     this._syncCctvCalReadout(enabled, activeCamera);
 
     if (this._cctvMeta) {
-      if (activeCamera) {
+      if (activeCamera?.presentationType === 'embedded') {
+        const provider = activeCamera.sourceLabel || activeCamera.provider || 'External player';
+        this._cctvMeta.textContent = `${activeCamera.city} · EXTERNAL WEB PLAYER · ${provider}`;
+      } else if (activeCamera) {
         const provider = activeCamera.sourceLabel || activeCamera.provider || 'Configured Source';
         const statusMsg = activeCamera.sourceMessage ? ` · ${activeCamera.sourceMessage}` : '';
         const calBadge = activeCamera.calBadge ? this._calBadgeLabel(activeCamera.calBadge) : '';
@@ -6631,20 +6669,52 @@ export class StyleManager {
       }
     }
 
-    if (this._cctvFrame) {
-      const nextSrc = enabled ? activeCamera?.frameUrl : null;
-      const nextCameraId = enabled ? (activeCamera?.id || '') : '';
-      const cameraChanged = this._cctvFrame.dataset.cameraId !== nextCameraId;
-      const frameLoading = this._cctvFrame.dataset.loading === 'true';
-      // A same-camera refresh waits for the current image to settle. Replacing
-      // src every 10 seconds can cancel a slow but healthy decode forever and
-      // leave SNAPSHOT · OK beside a blank/loading preview. Camera changes are
-      // immediate so navigation never waits on the prior camera's request.
-      if (nextSrc && (cameraChanged || (!frameLoading && this._cctvFrame.dataset.currentSrc !== nextSrc))) {
-        this._queueCctvFrame(nextSrc, nextCameraId, cameraChanged);
-      }
-      if (!nextSrc) {
+    const isEmbeddedPlayer = enabled
+      && activeCamera?.presentationType === 'embedded'
+      && Boolean(activeCamera.embedUrl);
+
+    if (isEmbeddedPlayer && this._cctvEmbedFrame) {
+      const nextEmbedUrl = activeCamera.embedUrl;
+      const nextCameraId = activeCamera.id || '';
+      const cameraChanged = this._cctvEmbedFrame.dataset.cameraId !== nextCameraId;
+      const sourceChanged = this._cctvEmbedFrame.dataset.currentSrc !== nextEmbedUrl;
+      if (cameraChanged || sourceChanged) {
         this._clearCctvFrame();
+        this._cctvEmbedFrame.dataset.cameraId = nextCameraId;
+        this._cctvEmbedFrame.dataset.currentSrc = nextEmbedUrl;
+        this._cctvEmbedFrame.src = nextEmbedUrl;
+      }
+      this._cctvEmbedFrame.hidden = false;
+      this._cctvFrame?.classList.remove('active');
+      if (this._cctvFrame) {
+        this._cctvFrame.hidden = true;
+        this._cctvFrame.removeAttribute('src');
+      }
+      this._cctvFrameWrap?.classList.add('has-embed');
+      if (this._cctvSourceLink) {
+        this._cctvSourceLink.href = activeCamera.sourcePageUrl || nextEmbedUrl;
+        this._cctvSourceLink.hidden = false;
+      }
+    } else {
+      this._clearCctvEmbedFrame();
+      if (this._cctvFrame) {
+        this._cctvFrame.hidden = false;
+        const nextSrc = enabled && activeCamera?.supportsProjection !== false
+          ? activeCamera?.frameUrl
+          : null;
+        const nextCameraId = enabled ? (activeCamera?.id || '') : '';
+        const cameraChanged = this._cctvFrame.dataset.cameraId !== nextCameraId;
+        const frameLoading = this._cctvFrame.dataset.loading === 'true';
+        // A same-camera refresh waits for the current image to settle. Replacing
+        // src every 10 seconds can cancel a slow but healthy decode forever and
+        // leave SNAPSHOT · OK beside a blank/loading preview. Camera changes are
+        // immediate so navigation never waits on the prior camera's request.
+        if (nextSrc && (cameraChanged || (!frameLoading && this._cctvFrame.dataset.currentSrc !== nextSrc))) {
+          this._queueCctvFrame(nextSrc, nextCameraId, cameraChanged);
+        }
+        if (!nextSrc) {
+          this._clearCctvFrame();
+        }
       }
     }
 
